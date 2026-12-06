@@ -881,17 +881,20 @@
         // -------------------- WEB ADMIN SIDEBAR & MODULE ROUTER --------------------
         const ADMIN_MODULES = [
             { id: 'dashboard', label: 'Dashboard (Role-Based)' },
+            { id: 'placeorder', label: 'Place Order & Job Board' },
+            { id: 'orders', label: 'Orders & Tracking' },
             { id: 'customers', label: 'Customers & Multi-Plots' },
             { id: 'surveys', label: 'Field Surveys (48h)' },
-            { id: 'orders', label: 'Orders & Tracking' },
             { id: 'livemap', label: 'Live GPS Map' },
             { id: 'staff', label: 'Staff & Jurisdiction' },
             { id: 'payroll', label: 'Attendance & Payroll' },
             { id: 'accounting', label: 'Accounting & Assets' }
         ];
 
-        function switchAdminModule(modId) {
+        function switchAdminModule(modId, editOrderId = null) {
             STATE.activeAdminModule = modId;
+            STATE.editingOrderId = editOrderId;
+            if (!STATE.jobBoardStageFilter) STATE.jobBoardStageFilter = 'ALL';
             saveState();
             renderAdminSidebar();
             renderAdminModule();
@@ -902,6 +905,7 @@
             nav.innerHTML = ADMIN_MODULES.map(m => {
                 const active = STATE.activeAdminModule === m.id;
                 let countBadge = '';
+                if (m.id === 'placeorder') countBadge = `<span class="ml-auto px-1.5 py-0.5 rounded text-[10px] font-extrabold ${active ? 'bg-[#00b4d8] text-[#03045e]' : 'bg-[#0077b6] text-white'}">LIVE</span>`;
                 if (m.id === 'customers') countBadge = `<span class="ml-auto px-1.5 py-0.5 rounded text-[10px] ${active ? 'bg-[#00b4d8] text-[#03045e]' : 'bg-[#caf0f8] text-[#03045e]'}">${STATE.customers.length}</span>`;
                 if (m.id === 'surveys') countBadge = `<span class="ml-auto px-1.5 py-0.5 rounded text-[10px] ${active ? 'bg-[#00b4d8] text-[#03045e]' : 'bg-amber-100 text-amber-800'}">${STATE.surveys.length}</span>`;
                 if (m.id === 'orders') countBadge = `<span class="ml-auto px-1.5 py-0.5 rounded text-[10px] ${active ? 'bg-[#00b4d8] text-[#03045e]' : 'bg-[#caf0f8] text-[#03045e]'}">${STATE.orders.length}</span>`;
@@ -1052,8 +1056,8 @@
                             <p class="text-xs text-slate-600">Showing live records for: <strong>${STATE.scope.state} › ${STATE.scope.district} › ${STATE.scope.localBody} › ${STATE.scope.ward}</strong></p>
                         </div>
                         <div class="flex flex-wrap gap-2">
-                            <button onclick="openOrderModal()" class="px-4 py-2.5 rounded-xl bg-[#0077b6] hover:bg-[#03045e] text-white text-xs font-bold shadow transition">
-                                + Create New Order
+                            <button onclick="switchAdminModule('placeorder')" class="px-4 py-2.5 rounded-xl bg-[#0077b6] hover:bg-[#03045e] text-white text-xs font-bold shadow transition">
+                                + Place Order &amp; Job Board
                             </button>
                             <button onclick="openCustomerModal()" class="px-4 py-2.5 rounded-xl bg-white border border-[#90e0ef] hover:bg-[#caf0f8]/50 text-[#03045e] text-xs font-bold transition">
                                 + Register Customer
@@ -1123,6 +1127,11 @@
                         </div>
                     </div>
                 `;
+            }
+
+            // 1B. DEDICATED FULL-PAGE PLACE ORDER & JOB BOARD (COCOFY ADMIN.HTML WORKFLOW)
+            else if (mod === 'placeorder') {
+                renderPlaceOrderAndJobBoard(vp);
             }
 
             // 2. CUSTOMERS & MULTI-PLOTS CRUD (REQ 2 & 6)
@@ -1243,8 +1252,8 @@
                             <h2 class="font-display font-extrabold text-2xl text-[#03045e]">Orders &amp; End-to-End Tracking (CRUD)</h2>
                             <p class="text-xs text-[#0077b6] font-medium">Create orders from Customer plots, advance lifecycle stages, inspect crown photos, and verify payments</p>
                         </div>
-                        <button onclick="openOrderModal()" class="px-4 py-2.5 rounded-xl bg-[#03045e] hover:bg-[#0077b6] text-white text-xs font-bold shadow">
-                            + Create New Order
+                        <button onclick="switchAdminModule('placeorder')" class="px-4 py-2.5 rounded-xl bg-[#03045e] hover:bg-[#0077b6] text-white text-xs font-bold shadow">
+                            + Place Order &amp; Open Job Board
                         </button>
                     </div>
 
@@ -1290,7 +1299,7 @@
                                             </td>
                                             <td class="py-3.5 px-4 text-right space-x-1">
                                                 <button onclick="openOrderTrackingDrawer('${o.id}')" class="px-2.5 py-1.5 rounded-lg bg-[#03045e] text-white font-bold">Track</button>
-                                                <button onclick="openOrderModal('${o.id}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-[#90e0ef] text-[#03045e] font-bold">Edit</button>
+                                                <button onclick="switchAdminModule('placeorder', '${o.id}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-[#90e0ef] text-[#03045e] font-bold">Edit</button>
                                                 <button onclick="deleteOrder('${o.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold">Del</button>
                                             </td>
                                         </tr>
@@ -1302,60 +1311,43 @@
                 `;
             }
 
-            // 5. LIVE FREE GPS MAP VIEW
+            // 5. LIVE GPS MAP VIEW
             else if (mod === 'livemap') {
+                const scopedCustomers = STATE.customers.filter(matchesScope);
                 vp.innerHTML = `
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
                         <div>
-                            <h2 class="font-display font-extrabold text-2xl text-[#03045e]">Live Locality GPS Map (OpenStreetMap / Zero-Cost Engine)</h2>
-                            <p class="text-xs text-[#0077b6] font-medium">Interactive territory map plotting registered farms, active dispatch routes, and live field crew</p>
+                            <h2 class="font-display font-extrabold text-2xl text-[#03045e]">Live GPS Map &amp; Field Fleet Telemetry</h2>
+                            <p class="text-xs text-[#0077b6] font-medium">Zero-cost interactive plot pins &amp; crew positions across ${STATE.scope.localBody}</p>
                         </div>
-                        <div class="flex gap-2 text-[11px] font-bold">
-                            <span class="px-2.5 py-1 rounded-full bg-[#03045e] text-white">Customer Plots</span>
-                            <span class="px-2.5 py-1 rounded-full bg-[#00b4d8] text-[#03045e]">Supervisor Van</span>
-                            <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">48h Survey Pins</span>
-                        </div>
+                        <button onclick="switchAdminModule('placeorder')" class="px-4 py-2.5 rounded-xl bg-[#03045e] text-white text-xs font-bold shadow">
+                            ← Back to Place Order &amp; Job Board
+                        </button>
                     </div>
-
-                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                        <div class="lg:col-span-8 map-grid-bg rounded-2xl border-2 border-[#90e0ef] h-[460px] relative overflow-hidden">
-                            <svg class="w-full h-full" viewBox="0 0 800 460">
-                                <path d="M 0,230 Q 260,190 480,250 T 800,210" fill="none" stroke="#ffffff" stroke-width="10"/>
-                                <path d="M 0,230 Q 260,190 480,250 T 800,210" fill="none" stroke="#90e0ef" stroke-width="2" stroke-dasharray="6,6"/>
-                                <polygon points="100,60 360,55 380,210 120,200" fill="rgba(0, 119, 182, 0.10)" stroke="#0077b6" stroke-width="2" stroke-dasharray="5,4"/>
-                                <text x="130" y="88" fill="#03045e" font-size="12" font-weight="bold">Perinthalmanna Ward 12</text>
-
-                                <polygon points="420,75 700,85 680,240 410,220" fill="rgba(0, 180, 216, 0.12)" stroke="#00b4d8" stroke-width="2" stroke-dasharray="5,4"/>
-                                <text x="445" y="105" fill="#03045e" font-size="12" font-weight="bold">Angadippuram GP Ward 8</text>
-
-                                <!-- Dispatch Route Line -->
-                                <line x1="355" y1="225" x2="230" y2="145" stroke="#0077b6" stroke-width="3" stroke-dasharray="4,4"/>
-
-                                <!-- Plot Pins -->
-                                <g class="cursor-pointer" onclick="updateMapTelemetry('PLT-01 · Abdul Kareem', 'Perinthalmanna Ward 12 · 42 Trees', '10.9768, 76.2254', 'Order ORD-8821 active. Climber Suresh M. checked in at 08:42 AM.')">
-                                    <circle cx="230" cy="145" r="15" fill="#03045e" stroke="#ffffff" stroke-width="3"/>
-                                    <text x="230" y="149" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="bold">42</text>
-                                </g>
-                                <g class="cursor-pointer" onclick="updateMapTelemetry('PLT-02 · Abdul Kareem (Estate 2)', 'Angadippuram Ward 8 · 28 Trees', '10.9812, 76.2089', 'Next cycle due in 14 days.')">
-                                    <circle cx="540" cy="160" r="15" fill="#03045e" stroke="#ffffff" stroke-width="3"/>
-                                    <text x="540" y="164" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="bold">28</text>
-                                </g>
-                                <g class="cursor-pointer" onclick="updateMapTelemetry('VAN KL-53-R-4410 · Sup. Rashid K.', 'En-route Perinthalmanna', '10.9790, 76.2195', 'Handling today\\'s Ward 4 & Ward 12 schedule.')">
-                                    <rect x="335" y="212" width="42" height="24" rx="6" fill="#00b4d8" stroke="#03045e" stroke-width="2.5"/>
-                                    <text x="356" y="228" text-anchor="middle" fill="#03045e" font-size="10" font-weight="extrabold">VAN</text>
-                                </g>
-                                <g class="cursor-pointer" onclick="updateMapTelemetry('SRV-401 · Muhammed Basheer', 'Perinthalmanna Ward 12 · 38 Trees', '10.9741, 76.2280', '48h Survey Lead pending approval.')">
-                                    <circle cx="290" cy="180" r="12" fill="#f59e0b" stroke="#ffffff" stroke-width="2.5"/>
-                                    <text x="290" y="184" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="bold">S</text>
-                                </g>
-                            </svg>
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                        <div class="lg:col-span-8 map-grid-bg rounded-2xl border-2 border-[#0077b6] p-6 min-h-[420px] relative overflow-hidden">
+                            <div class="flex flex-wrap gap-2 mb-4">
+                                <span class="px-3 py-1 rounded-full bg-[#03045e] text-white text-xs font-bold">● Active Crew Van (KL-53-R-4410)</span>
+                                <span class="px-3 py-1 rounded-full bg-[#0077b6] text-white text-xs font-bold">● Registered Customer Plots</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
+                                ${scopedCustomers.flatMap(c => c.plots.map(p => `
+                                    <button onclick="updateMapTelemetry('${c.ownerName} — ${p.plotName}', '${p.localBody} (${p.ward}) · ${p.trees} Trees', '${p.gps}', 'Landmark: ${p.landmark}. Cycle: Every ${p.cycleDays} days (Last climb: ${p.lastClimbDate}).')" class="p-4 rounded-2xl bg-white/95 hover:bg-[#03045e] hover:text-white border-2 border-[#0077b6] text-left shadow-md transition group">
+                                        <div class="flex items-center justify-between">
+                                            <span class="px-2 py-0.5 rounded bg-[#caf0f8] text-[#03045e] font-mono font-bold text-[10px]">${p.plotId}</span>
+                                            <span class="text-[11px] font-bold text-[#0077b6] group-hover:text-[#90e0ef]">${p.trees} Trees</span>
+                                        </div>
+                                        <p class="font-bold text-sm mt-1.5">${c.ownerName}</p>
+                                        <p class="text-xs opacity-80">${p.plotName} · ${p.ward}</p>
+                                        <p class="font-mono text-[10px] mt-1 opacity-75">GPS: ${p.gps}</p>
+                                    </button>
+                                `)).join('')}
+                            </div>
                         </div>
                         <div class="lg:col-span-4 bg-white rounded-2xl border border-[#90e0ef] p-5 shadow-sm" id="map-telemetry-card">
-                            <span class="px-2.5 py-0.5 rounded-full bg-[#caf0f8] text-[#03045e] text-[10px] font-bold uppercase">Selected Pin Details</span>
-                            <h3 class="font-display font-bold text-lg text-[#03045e] mt-3">PLT-01 · Abdul Kareem</h3>
-                            <p class="text-xs text-[#0077b6] font-semibold">Perinthalmanna Ward 12 · 42 Trees</p>
-                            <p class="text-[11px] font-mono bg-[#f4f9fc] p-2 rounded-lg border border-[#caf0f8] mt-3">GPS: 10.9768, 76.2254</p>
-                            <p class="text-xs text-slate-600 mt-3 leading-relaxed">Order ORD-8821 active. Climber Suresh M. checked in at 08:42 AM.</p>
+                            <span class="px-2.5 py-0.5 rounded-full bg-[#00b4d8]/20 text-[#03045e] text-[10px] font-bold uppercase">Live Telemetry</span>
+                            <h3 class="font-display font-bold text-lg text-[#03045e] mt-3">Click any Plot Pin on the Map</h3>
+                            <p class="text-xs text-slate-600 mt-2">Select a customer plot pin to inspect GPS coordinates, landmarks, and scheduled harvest cycles.</p>
                         </div>
                     </div>
                 `;
@@ -1578,6 +1570,511 @@
                     </div>
                 `;
             }
+        }
+
+        // -------------------- DEDICATED FULL-PAGE PLACE ORDER & JOB BOARD (ADMIN.HTML ARCHITECTURE) --------------------
+        const SERVICE_RATES = {
+            'Harvesting': 35,
+            'Crown Cleaning': 25,
+            'Pest Control': 20,
+            'Fertilization': 15
+        };
+
+        const CYCLE_DISCOUNTS = {
+            'Monthly (30d)': { days: 30, factor: 0.90, label: 'Monthly · 10% Sub Discount' },
+            '45-Day Cycle': { days: 45, factor: 0.95, label: '45-Day Cycle · 5% Sub Discount' },
+            '60-Day Cycle': { days: 60, factor: 1.00, label: '60-Day Standard Cycle' },
+            'One-Time Spot': { days: 0, factor: 1.15, label: 'One-Time Spot (+15%)' }
+        };
+
+        function renderPlaceOrderAndJobBoard(vp) {
+            const editingOrder = STATE.editingOrderId ? STATE.orders.find(x => x.id === STATE.editingOrderId) : null;
+            const supervisors = STATE.staff.filter(s => s.designation === 'Supervisor / Surveyor');
+            const climbers = STATE.staff.filter(s => s.designation === 'Climber');
+            const scopedOrders = STATE.orders.filter(matchesScope);
+
+            // Determine selected Customer & Plot for the Place Order Builder
+            let selectedCust = STATE.customers[0];
+            let selectedPlot = selectedCust.plots[0];
+
+            if (editingOrder) {
+                const c = STATE.customers.find(x => x.id === editingOrder.customerId);
+                if (c) {
+                    selectedCust = c;
+                    selectedPlot = c.plots.find(p => p.plotId === editingOrder.plotId) || c.plots[0];
+                }
+            } else if (STATE.poSelectedCustPlot) {
+                const [cid, pid] = STATE.poSelectedCustPlot.split('|');
+                const c = STATE.customers.find(x => x.id === cid);
+                if (c) {
+                    selectedCust = c;
+                    selectedPlot = c.plots.find(p => p.plotId === pid) || c.plots[0];
+                }
+            }
+
+            let plotOptions = '';
+            STATE.customers.forEach(c => {
+                c.plots.forEach(p => {
+                    const val = `${c.id}|${p.plotId}`;
+                    const isSel = selectedCust.id === c.id && selectedPlot.plotId === p.plotId;
+                    plotOptions += `<option value="${val}" ${isSel ? 'selected' : ''}>${c.ownerName} (${c.id}) — ${p.plotName} [${p.trees} Trees · ${p.localBody}, ${p.ward}]</option>`;
+                });
+            });
+
+            // Auto-recommend Supervisor & Climber matching the plot's localBody / ward
+            const recSup = supervisors.find(s => (s.jurisdictionValue || '').includes(selectedPlot.ward) || (s.jurisdictionValue || '').includes(selectedPlot.localBody)) || supervisors[0];
+            const recClm = climbers.find(c => (c.jurisdictionValue || '').includes(selectedPlot.plotId) || (c.jurisdictionValue || '').includes(selectedPlot.localBody)) || climbers[0];
+
+            const activeServices = editingOrder ? editingOrder.services : (selectedPlot.services || ['Harvesting', 'Crown Cleaning']);
+            const activePlan = editingOrder?.planType || (selectedPlot.cycleDays === 30 ? 'Monthly (30d)' : selectedPlot.cycleDays === 60 ? '60-Day Cycle' : '45-Day Cycle');
+            const activeTrees = editingOrder ? editingOrder.trees : selectedPlot.trees;
+
+            // Pipeline Ribbon Counts
+            const stageCounts = {
+                lead: STATE.surveys.length,
+                queued: scopedOrders.filter(o => o.stage === 'Scheduled' || o.stage === 'Hub → Farm Trip').length,
+                active: scopedOrders.filter(o => o.stage === 'Climber Checked-In & Working').length,
+                workdone: scopedOrders.filter(o => o.stage === 'Work Done (Photos Uploaded)').length,
+                verify: scopedOrders.filter(o => o.stage === 'Supervisor Verified & Payment Collected').length,
+                completed: scopedOrders.filter(o => o.stage === 'Completed').length
+            };
+
+            const activeFilter = STATE.jobBoardStageFilter || 'ALL';
+
+            // Kanban Columns Definition (Exact Cocofy admin.html Job Board Workflow)
+            const kanbanColumns = [
+                {
+                    key: 'QUEUED',
+                    title: '1. Area Scheduled & Dispatched',
+                    badgeColor: 'bg-[#caf0f8] text-[#03045e]',
+                    borderColor: 'border-[#90e0ef]',
+                    orders: scopedOrders.filter(o => o.stage === 'Scheduled' || o.stage === 'Hub → Farm Trip')
+                },
+                {
+                    key: 'ACTIVE',
+                    title: '2. Climber On-Plot & Working',
+                    badgeColor: 'bg-[#00b4d8]/25 text-[#03045e]',
+                    borderColor: 'border-[#00b4d8]',
+                    orders: scopedOrders.filter(o => o.stage === 'Climber Checked-In & Working' || o.stage === 'Work Done (Photos Uploaded)')
+                },
+                {
+                    key: 'FINANCE',
+                    title: '3. Payment & Finance Verify',
+                    badgeColor: 'bg-amber-100 text-amber-900',
+                    borderColor: 'border-amber-300',
+                    orders: scopedOrders.filter(o => o.stage === 'Supervisor Verified & Payment Collected')
+                },
+                {
+                    key: 'COMPLETED',
+                    title: '4. Completed & Ledger Posted',
+                    badgeColor: 'bg-emerald-100 text-emerald-900',
+                    borderColor: 'border-emerald-300',
+                    orders: scopedOrders.filter(o => o.stage === 'Completed')
+                }
+            ];
+
+            const visibleColumns = activeFilter === 'ALL' ? kanbanColumns : kanbanColumns.filter(col => col.key === activeFilter);
+
+            vp.innerHTML = `
+                <!-- Header + 7-Stage Pipeline Ribbon (Cocofy admin.html Architecture) -->
+                <div class="mb-5">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="px-2.5 py-0.5 rounded-full bg-[#03045e] text-white text-[10px] font-extrabold uppercase tracking-wider">Cocofy / VIVAKERA Admin Workspace</span>
+                                <span class="text-xs font-bold text-[#0077b6]">Full-Page Order Builder &amp; Live Operations Job Board</span>
+                            </div>
+                            <h1 class="font-display font-extrabold text-2xl text-[#03045e] mt-1">Place Order &amp; Live Dispatch Job Board</h1>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button onclick="openCustomerModal()" class="px-3.5 py-2 rounded-xl bg-white border border-[#90e0ef] hover:bg-[#caf0f8]/50 text-[#03045e] text-xs font-bold">
+                                + Quick Register Farmer
+                            </button>
+                            <button onclick="switchAdminModule('livemap')" class="px-3.5 py-2 rounded-xl bg-[#0077b6] text-white text-xs font-bold shadow-xs">
+                                Open Live GPS Map →
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 7-Stage End-to-End Pipeline Flow Bar -->
+                    <div class="bg-white rounded-2xl border border-[#90e0ef] p-3 shadow-xs overflow-x-auto">
+                        <div class="flex items-center justify-between min-w-[820px] gap-1.5 text-[11px]">
+                            <button onclick="switchAdminModule('surveys')" class="flex-1 p-2 rounded-xl bg-[#f4f9fc] hover:bg-[#caf0f8]/60 border border-[#caf0f8] text-left transition">
+                                <span class="text-[10px] font-bold text-[#0077b6] block">STAGE 1 · SURVEY</span>
+                                <strong class="text-[#03045e]">48h Leads (${stageCounts.lead})</strong>
+                            </button>
+                            <span class="text-[#00b4d8] font-bold">→</span>
+                            <button onclick="setJobBoardFilter('ALL')" class="flex-1 p-2 rounded-xl ${activeFilter === 'ALL' ? 'bg-[#03045e] text-white' : 'bg-[#f4f9fc] text-[#03045e] border border-[#caf0f8]'} text-left transition">
+                                <span class="text-[10px] font-bold ${activeFilter === 'ALL' ? 'text-[#90e0ef]' : 'text-[#0077b6]'} block">STAGE 2-3 · ORDER &amp; PIN</span>
+                                <strong>All Active Jobs (${scopedOrders.length})</strong>
+                            </button>
+                            <span class="text-[#00b4d8] font-bold">→</span>
+                            <button onclick="setJobBoardFilter('QUEUED')" class="flex-1 p-2 rounded-xl ${activeFilter === 'QUEUED' ? 'bg-[#0077b6] text-white' : 'bg-[#f4f9fc] text-[#03045e] border border-[#caf0f8]'} text-left transition">
+                                <span class="text-[10px] font-bold ${activeFilter === 'QUEUED' ? 'text-[#caf0f8]' : 'text-[#0077b6]'} block">STAGE 4 · AREA SCHEDULE</span>
+                                <strong>Queued / Transit (${stageCounts.queued})</strong>
+                            </button>
+                            <span class="text-[#00b4d8] font-bold">→</span>
+                            <button onclick="setJobBoardFilter('ACTIVE')" class="flex-1 p-2 rounded-xl ${activeFilter === 'ACTIVE' ? 'bg-[#0077b6] text-white' : 'bg-[#f4f9fc] text-[#03045e] border border-[#caf0f8]'} text-left transition">
+                                <span class="text-[10px] font-bold ${activeFilter === 'ACTIVE' ? 'text-[#caf0f8]' : 'text-[#0077b6]'} block">STAGE 5 · EXECUTION</span>
+                                <strong>On-Plot / Photos (${stageCounts.active + stageCounts.workdone})</strong>
+                            </button>
+                            <span class="text-[#00b4d8] font-bold">→</span>
+                            <button onclick="setJobBoardFilter('FINANCE')" class="flex-1 p-2 rounded-xl ${activeFilter === 'FINANCE' ? 'bg-amber-600 text-white' : 'bg-[#f4f9fc] text-[#03045e] border border-[#caf0f8]'} text-left transition">
+                                <span class="text-[10px] font-bold ${activeFilter === 'FINANCE' ? 'text-amber-100' : 'text-amber-700'} block">STAGE 6 · PAYMENT</span>
+                                <strong>Finance Verify (${stageCounts.verify})</strong>
+                            </button>
+                            <span class="text-[#00b4d8] font-bold">→</span>
+                            <button onclick="setJobBoardFilter('COMPLETED')" class="flex-1 p-2 rounded-xl ${activeFilter === 'COMPLETED' ? 'bg-emerald-600 text-white' : 'bg-[#f4f9fc] text-[#03045e] border border-[#caf0f8]'} text-left transition">
+                                <span class="text-[10px] font-bold ${activeFilter === 'COMPLETED' ? 'text-emerald-100' : 'text-emerald-700'} block">STAGE 7 · CLOSED</span>
+                                <strong>Completed (${stageCounts.completed})</strong>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TWO-COLUMN FULL-PAGE WORKSPACE: LEFT = PLACE ORDER BUILDER | RIGHT = LIVE OPERATIONS JOB BOARD -->
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+                    <!-- LEFT COLUMN (5 COLS): FULL-PAGE PLACE ORDER BUILDER -->
+                    <div class="xl:col-span-5 bg-white rounded-2xl border-2 border-[#0077b6] shadow-md overflow-hidden">
+                        <div class="bg-gradient-to-r from-[#03045e] to-[#0077b6] text-white px-5 py-4 flex items-center justify-between">
+                            <div>
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-[#90e0ef]">Step-by-Step Order Entry</span>
+                                <h2 class="font-display font-bold text-lg">${editingOrder ? 'Modify Order · ' + editingOrder.id : 'Place New Subscription / Spot Order'}</h2>
+                            </div>
+                            ${editingOrder ? `<button onclick="switchAdminModule('placeorder', null)" class="px-2.5 py-1 rounded-lg bg-white/15 text-xs font-bold">Cancel Edit</button>` : ''}
+                        </div>
+
+                        <form onsubmit="submitFullPageOrder(event)" class="p-5 space-y-4 text-xs">
+                            <!-- Section 1: Customer & Plot Selector + Auto-Filled Locality & GPS Pin -->
+                            <div class="p-3.5 rounded-xl bg-[#f4f9fc] border border-[#90e0ef] space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="font-extrabold text-[#03045e] uppercase text-[10px]">1. Customer &amp; Plot Selection</label>
+                                    <button type="button" onclick="openPlotModal('${selectedCust.id}')" class="text-[11px] font-bold text-[#0077b6] hover:underline">+ Add Plot to ${selectedCust.ownerName}</button>
+                                </div>
+                                <select id="po-custplot" onchange="onPlaceOrderPlotSelect(this.value)" class="w-full p-2.5 rounded-xl border border-[#0077b6] bg-white font-bold text-[#03045e]">
+                                    ${plotOptions}
+                                </select>
+
+                                <!-- Auto-Fetched Plot & Locality Card -->
+                                <div class="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                                    <div class="p-2 rounded-lg bg-white border border-[#caf0f8]">
+                                        <span class="text-slate-400 block text-[10px]">Jurisdiction &amp; Ward</span>
+                                        <strong class="text-[#03045e]">${selectedPlot.localBody} · ${selectedPlot.ward}</strong>
+                                    </div>
+                                    <div class="p-2 rounded-lg bg-white border border-[#caf0f8]">
+                                        <span class="text-slate-400 block text-[10px]">Last Climb &amp; Cycle</span>
+                                        <strong class="text-[#0077b6]">${selectedPlot.lastClimbDate} (${selectedPlot.cycleDays}d)</strong>
+                                    </div>
+                                    <div class="col-span-2 p-2 rounded-lg bg-white border border-[#caf0f8] flex items-center justify-between">
+                                        <div>
+                                            <span class="text-slate-400 block text-[10px]">Landmark &amp; GPS Location Pin</span>
+                                            <strong class="text-[#03045e]">${selectedPlot.landmark}</strong>
+                                            <span class="font-mono text-[10px] text-[#0077b6] ml-1">(${selectedPlot.gps})</span>
+                                        </div>
+                                        <button type="button" onclick="switchAdminModule('livemap')" class="px-2 py-1 rounded bg-[#caf0f8] text-[#03045e] font-bold text-[10px]">Verify Pin</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Section 2: Service Scope & Subscription Pricing Matrix -->
+                            <div class="p-3.5 rounded-xl bg-[#f4f9fc] border border-[#90e0ef] space-y-3">
+                                <label class="font-extrabold text-[#03045e] uppercase text-[10px] block">2. Service Matrix &amp; Subscription Plan</label>
+
+                                <div class="grid grid-cols-2 gap-2">
+                                    ${Object.keys(SERVICE_RATES).map(srv => `
+                                        <label class="flex items-center justify-between p-2 rounded-lg bg-white border border-[#caf0f8] cursor-pointer hover:border-[#0077b6]">
+                                            <span class="flex items-center gap-1.5 font-semibold text-[#03045e]">
+                                                <input type="checkbox" name="po-srv" value="${srv}" ${activeServices.includes(srv) ? 'checked' : ''} onchange="recalcPlaceOrderQuote()" class="accent-[#03045e]">
+                                                ${srv}
+                                            </span>
+                                            <span class="text-[10px] font-bold text-[#0077b6]">₹${SERVICE_RATES[srv]}/tree</span>
+                                        </label>
+                                    `).join('')}
+                                </div>
+
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label class="block font-bold text-slate-600 mb-1">Tree Count (Editable)</label>
+                                        <input type="number" id="po-trees" value="${activeTrees}" min="1" oninput="recalcPlaceOrderQuote()" required class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white font-extrabold text-[#03045e]">
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-slate-600 mb-1">Subscription Cycle</label>
+                                        <select id="po-plan" onchange="recalcPlaceOrderQuote()" class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white font-bold text-[#03045e]">
+                                            ${Object.keys(CYCLE_DISCOUNTS).map(pl => `<option value="${pl}" ${activePlan === pl ? 'selected' : ''}>${pl}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- Live Dynamic Pricing Summary Box -->
+                                <div id="po-pricing-summary" class="p-3 rounded-xl bg-[#03045e] text-white flex items-center justify-between">
+                                    <!-- Populated immediately by recalcPlaceOrderQuote() -->
+                                </div>
+                            </div>
+
+                            <!-- Section 3: Area Scheduling & Auto-Assigned Crew -->
+                            <div class="p-3.5 rounded-xl bg-[#f4f9fc] border border-[#90e0ef] space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="font-extrabold text-[#03045e] uppercase text-[10px]">3. Area Scheduling &amp; Crew Dispatch</label>
+                                    <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Auto-Matched to ${selectedPlot.ward}</span>
+                                </div>
+
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label class="block font-bold text-slate-600 mb-1">Schedule Date *</label>
+                                        <input type="date" id="po-date" value="${editingOrder ? editingOrder.date : '2026-12-06'}" required class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white font-semibold">
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-slate-600 mb-1">Time Window *</label>
+                                        <select id="po-slot" class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white font-semibold">
+                                            <option ${editingOrder?.timeSlot === '08:30 AM - 12:30 PM' ? 'selected' : ''}>08:30 AM - 12:30 PM</option>
+                                            <option ${editingOrder?.timeSlot === '01:30 PM - 05:00 PM' ? 'selected' : ''}>01:30 PM - 05:00 PM</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-slate-600 mb-1">Field Supervisor *</label>
+                                        <select id="po-sup" class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white font-semibold">
+                                            ${supervisors.map(s => `<option value="${s.id}" ${(editingOrder?.supervisorId || recSup?.id) === s.id ? 'selected' : ''}>${s.name} (${s.ward})</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block font-bold text-slate-600 mb-1">Primary Climber *</label>
+                                        <select id="po-clm" class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white font-semibold">
+                                            ${climbers.map(c => `<option value="${c.id}" ${(editingOrder?.climberIds?.[0] || recClm?.id) === c.id ? 'selected' : ''}>${c.name} (${c.ward})</option>`).join('')}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="block font-bold text-slate-600 mb-1">Dispatch &amp; Gate Access Notes</label>
+                                    <input type="text" id="po-notes" value="${editingOrder?.notes || 'Confirm gate access 30 mins prior; bring safety harness'}" placeholder="Special instructions for Supervisor & Climber" class="w-full p-2 rounded-xl border border-[#90e0ef] bg-white">
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#03045e] to-[#0077b6] hover:from-[#0077b6] hover:to-[#03045e] text-white font-display font-bold text-sm shadow-lg transition">
+                                ${editingOrder ? 'Update Order & Sync Job Board' : 'Place Order & Dispatch to Job Board →'}
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- RIGHT COLUMN (7 COLS): LIVE OPERATIONS JOB BOARD (ADMIN.HTML KANBAN & DISPATCH) -->
+                    <div class="xl:col-span-7 space-y-4">
+                        <div class="bg-white rounded-2xl border border-[#90e0ef] p-4 shadow-xs flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 class="font-display font-bold text-base text-[#03045e]">Live Operations Job Board (${scopedOrders.length} Orders)</h3>
+                                <p class="text-[11px] text-slate-500">Advance jobs across stages, inspect climber photos, collect &amp; verify payments in real time</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                ${activeFilter !== 'ALL' ? `<button onclick="setJobBoardFilter('ALL')" class="px-2.5 py-1 rounded-lg bg-[#caf0f8] text-[#03045e] text-[11px] font-bold">Show All Columns</button>` : ''}
+                                <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">● Synced with Field PWAs</span>
+                            </div>
+                        </div>
+
+                        <!-- Multi-Column Job Board Grid -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            ${visibleColumns.map(col => `
+                                <div class="bg-white rounded-2xl border ${col.borderColor} p-3.5 shadow-xs flex flex-col">
+                                    <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-[#f4f9fc]">
+                                        <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${col.badgeColor}">${col.title}</span>
+                                        <span class="w-6 h-6 rounded-full bg-[#f4f9fc] border border-[#caf0f8] text-[#03045e] font-bold text-xs flex items-center justify-center">${col.orders.length}</span>
+                                    </div>
+
+                                    <div class="space-y-3 flex-1">
+                                        ${col.orders.map(o => renderJobBoardCard(o)).join('') || `
+                                            <div class="p-6 rounded-xl border border-dashed border-[#caf0f8] text-center text-[11px] text-slate-400">
+                                                No jobs currently in this stage
+                                            </div>
+                                        `}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            recalcPlaceOrderQuote();
+        }
+
+        function renderJobBoardCard(o) {
+            // Determine next logical one-click stage advancement button
+            let nextActionBtn = '';
+            if (o.stage === 'Scheduled') {
+                nextActionBtn = `<button onclick="quickAdvanceJobStage('${o.id}', 'Hub → Farm Trip')" class="px-2.5 py-1 rounded-lg bg-[#0077b6] text-white font-bold text-[10px]">Start Dispatch →</button>`;
+            } else if (o.stage === 'Hub → Farm Trip') {
+                nextActionBtn = `<button onclick="quickAdvanceJobStage('${o.id}', 'Climber Checked-In & Working')" class="px-2.5 py-1 rounded-lg bg-[#00b4d8] text-[#03045e] font-bold text-[10px]">Check-In Climber →</button>`;
+            } else if (o.stage === 'Climber Checked-In & Working') {
+                nextActionBtn = `<button onclick="quickAdvanceJobStage('${o.id}', 'Work Done (Photos Uploaded)')" class="px-2.5 py-1 rounded-lg bg-[#03045e] text-white font-bold text-[10px]">Mark Work Done →</button>`;
+            } else if (o.stage === 'Work Done (Photos Uploaded)') {
+                nextActionBtn = `<button onclick="supervisorCollectPayment('${o.id}', 'UPI (GPay)')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[10px]">Collect Payment →</button>`;
+            } else if (o.stage === 'Supervisor Verified & Payment Collected') {
+                nextActionBtn = `<button onclick="verifyOrderPayment('${o.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">Verify Finance ✓</button>`;
+            }
+
+            return `
+                <div class="p-3.5 rounded-xl bg-[#f4f9fc] border border-[#caf0f8] hover:border-[#0077b6] transition space-y-2.5 text-xs">
+                    <div class="flex items-center justify-between gap-1">
+                        <div class="flex items-center gap-1.5">
+                            <span class="px-2 py-0.5 rounded bg-[#03045e] text-white font-mono font-bold text-[10px]">${o.id}</span>
+                            <span class="text-[10px] font-bold text-[#0077b6]">${o.date}</span>
+                        </div>
+                        <span class="font-display font-extrabold text-sm text-[#03045e]">₹${o.amount.toLocaleString('en-IN')}</span>
+                    </div>
+
+                    <div>
+                        <h4 class="font-bold text-[#03045e] text-sm leading-tight">${o.customerName}</h4>
+                        <p class="text-[11px] text-slate-600">${o.plotName} · <strong>${o.verifiedTrees || o.trees} Trees</strong> · ${o.localBody} (${o.ward})</p>
+                    </div>
+
+                    <div class="flex flex-wrap gap-1">
+                        ${(o.services || []).map(s => `<span class="px-1.5 py-0.5 rounded bg-white border border-[#caf0f8] text-[#03045e] text-[9px] font-bold">${s}</span>`).join('')}
+                    </div>
+
+                    <div class="p-2 rounded-lg bg-white border border-[#caf0f8] text-[10px] flex items-center justify-between">
+                        <div>
+                            <span class="text-slate-400">Sup:</span> <strong>${o.supervisorName}</strong> ·
+                            <span class="text-slate-400">Clm:</span> <strong>${o.climberNames}</strong>
+                        </div>
+                        <span class="font-bold ${o.paymentVerified ? 'text-emerald-600' : 'text-amber-600'}">${o.paymentVerified ? 'Paid ✓' : o.paymentMode}</span>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-1 border-t border-[#caf0f8]">
+                        <div class="flex items-center gap-1">
+                            <button onclick="openOrderTrackingDrawer('${o.id}')" class="px-2 py-1 rounded-lg bg-white border border-[#90e0ef] text-[#03045e] font-bold text-[10px]">Timeline</button>
+                            <button onclick="switchAdminModule('placeorder', '${o.id}')" class="px-2 py-1 rounded-lg bg-white border border-[#90e0ef] text-[#0077b6] font-bold text-[10px]">Edit</button>
+                        </div>
+                        ${nextActionBtn}
+                    </div>
+                </div>
+            `;
+        }
+
+        function setJobBoardFilter(stageKey) {
+            STATE.jobBoardStageFilter = stageKey;
+            saveState();
+            renderAdminModule();
+        }
+
+        function onPlaceOrderPlotSelect(val) {
+            STATE.poSelectedCustPlot = val;
+            STATE.editingOrderId = null;
+            saveState();
+            renderAdminModule();
+        }
+
+        function recalcPlaceOrderQuote() {
+            const summaryEl = document.getElementById('po-pricing-summary');
+            if (!summaryEl) return;
+
+            const checked = Array.from(document.querySelectorAll('input[name="po-srv"]:checked')).map(x => x.value);
+            const trees = Math.max(1, parseInt(document.getElementById('po-trees')?.value || '30', 10));
+            const planKey = document.getElementById('po-plan')?.value || '45-Day Cycle';
+            const planMeta = CYCLE_DISCOUNTS[planKey] || CYCLE_DISCOUNTS['45-Day Cycle'];
+
+            const baseRatePerTree = checked.reduce((sum, s) => sum + (SERVICE_RATES[s] || 0), 0) || 35;
+            const effectiveRate = Math.round(baseRatePerTree * planMeta.factor);
+            const totalAmount = trees * effectiveRate;
+
+            summaryEl.innerHTML = `
+                <div>
+                    <p class="text-[10px] text-[#90e0ef] uppercase font-bold">${planMeta.label}</p>
+                    <p class="text-xs font-semibold">${trees} Trees × ₹${effectiveRate}/tree (${checked.length || 1} service${checked.length === 1 ? '' : 's'})</p>
+                </div>
+                <div class="text-right">
+                    <span class="text-[10px] text-[#caf0f8] block">Total Order Quote</span>
+                    <strong class="font-display font-extrabold text-xl text-[#90e0ef]">₹${totalAmount.toLocaleString('en-IN')}</strong>
+                </div>
+            `;
+        }
+
+        function submitFullPageOrder(e) {
+            e.preventDefault();
+            const [custId, plotId] = document.getElementById('po-custplot').value.split('|');
+            const c = STATE.customers.find(x => x.id === custId);
+            const p = c.plots.find(x => x.plotId === plotId);
+            const sup = STATE.staff.find(x => x.id === document.getElementById('po-sup').value);
+            const clm = STATE.staff.find(x => x.id === document.getElementById('po-clm').value);
+
+            const checkedServices = Array.from(document.querySelectorAll('input[name="po-srv"]:checked')).map(x => x.value);
+            const services = checkedServices.length ? checkedServices : ['Harvesting'];
+            const trees = Math.max(1, parseInt(document.getElementById('po-trees').value, 10));
+            const planKey = document.getElementById('po-plan').value;
+            const planMeta = CYCLE_DISCOUNTS[planKey] || CYCLE_DISCOUNTS['45-Day Cycle'];
+            const baseRate = services.reduce((sum, s) => sum + (SERVICE_RATES[s] || 0), 0);
+            const totalAmount = trees * Math.round(baseRate * planMeta.factor);
+            const schedDate = document.getElementById('po-date').value;
+
+            // Update Plot's cycle metadata automatically
+            p.trees = trees;
+            p.services = services;
+            if (planMeta.days > 0) p.cycleDays = planMeta.days;
+            p.subscriptionAmount = totalAmount;
+
+            const orderPayload = {
+                customerId: c.id,
+                customerName: c.ownerName,
+                plotId: p.plotId,
+                plotName: p.plotName,
+                state: p.state,
+                district: p.district,
+                localBody: p.localBody,
+                ward: p.ward,
+                gps: p.gps,
+                services,
+                planType: planKey,
+                trees,
+                verifiedTrees: trees,
+                date: schedDate,
+                timeSlot: document.getElementById('po-slot').value,
+                supervisorId: sup.id,
+                supervisorName: sup.name,
+                climberIds: [clm.id],
+                climberNames: clm.name,
+                notes: document.getElementById('po-notes').value,
+                amount: totalAmount
+            };
+
+            if (STATE.editingOrderId) {
+                const idx = STATE.orders.findIndex(x => x.id === STATE.editingOrderId);
+                if (idx > -1) STATE.orders[idx] = { ...STATE.orders[idx], ...orderPayload };
+                showToast(`Order ${STATE.editingOrderId} updated on the Job Board!`, 'success');
+                STATE.editingOrderId = null;
+            } else {
+                const newOrd = {
+                    id: 'ORD-' + (8823 + STATE.orders.length),
+                    ...orderPayload,
+                    stage: 'Scheduled',
+                    climberCheckedIn: false,
+                    climberCheckInTime: '',
+                    climberCheckedOut: false,
+                    pickupRequested: false,
+                    photos: [],
+                    paymentMode: 'Pending',
+                    paymentVerified: false,
+                    createdBy: `${getCurrentUser().designation} · ${getCurrentUser().name}`
+                };
+                STATE.orders.unshift(newOrd);
+                showToast(`Order ${newOrd.id} (₹${totalAmount}) placed & added to Live Job Board!`, 'success');
+            }
+
+            saveState();
+            renderAllViews();
+        }
+
+        function quickAdvanceJobStage(orderId, nextStage) {
+            const o = STATE.orders.find(x => x.id === orderId);
+            if (!o) return;
+            o.stage = nextStage;
+            if (nextStage === 'Climber Checked-In & Working') {
+                o.climberCheckedIn = true;
+                o.climberCheckInTime = '09:05 AM';
+            }
+            if (nextStage === 'Work Done (Photos Uploaded)' && o.photos.length === 0) {
+                o.photos.push({ id: 'PH-AUTO', label: 'Crown Cleaning Verified', time: '11:40 AM', color: '#0077b6' });
+            }
+            saveState();
+            renderAllViews();
+            showToast(`${o.id} moved to "${nextStage}"`, 'success');
         }
 
         function updateMapTelemetry(title, sub, gps, note) {
